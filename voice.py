@@ -1945,7 +1945,7 @@ def mc_nearby(radius: int) -> str:
     """Mobs, animals, players and dropped items around you, nearest first, with distance and which way to turn.
 
     Args:
-        radius: how far to look in blocks, 4 to 64 (24 is a good default).
+        radius: how far to look in blocks, 4 to 128 (32 is a good default).
     """
     return mc_text("nearby", radius=radius)
 
@@ -1954,7 +1954,7 @@ def mc_find_block(name: str, radius: int) -> str:
 
     Args:
         name: part of the block id, for example oak_log, log, diamond_ore, iron_ore, chest, water or crafting_table.
-        radius: how far to search in blocks, 4 to 48 (24 is a good default).
+        radius: how far to search in blocks, 4 to 96 (32 is a good default; it looks up to 64 blocks up and down).
     """
     return mc_text("find_block", name=name, radius=radius)
 
@@ -2498,8 +2498,8 @@ def mc_world():
 
 def mc_scan(x1: int, y1: int, z1: int, x2: int, y2: int, z2: int, states: bool) -> str:
     """Scans a box of the world between two corners and shows it as letter layers from the bottom up, with a
-    legend. Use it to look at a building spot, see what you built, or copy a structure. Up to 48 blocks per side
-    and 12000 blocks in total.
+    legend. Use it to look at a building spot, see what you built, or copy a structure. Up to 96 blocks per side
+    and 32000 blocks in total.
 
     Args:
         x1: x of one corner.
@@ -2513,7 +2513,7 @@ def mc_scan(x1: int, y1: int, z1: int, x2: int, y2: int, z2: int, states: bool) 
     """
     gui_post("system", f"Minecraft: scanning {x1} {y1} {z1} to {x2} {y2} {z2}")
     try:
-        reply=mc_request("scan", timeout=30, x1=x1, y1=y1, z1=z1, x2=x2, y2=y2, z2=z2, states=bool(states))
+        reply=mc_request("scan", timeout=60, x1=x1, y1=y1, z1=z1, x2=x2, y2=y2, z2=z2, states=bool(states))
     except (OSError, ValueError):
         return "Minecraft isn't connected."
     if not reply.get("ok"):
@@ -3218,6 +3218,7 @@ class MinecraftChat(FallbackChat):
     #minecraft mode's chat: attaches similar past examples to each request, records requests that worked as new
     #examples, and rates the last one from what the user says next ("good job" / "that's wrong")
     last_recorded=None
+    recording=True #off while a request is repeated, so repeats don't fill the examples with copies
 
     def send_message(self, text):
         self.rate_last(text)
@@ -3229,7 +3230,8 @@ class MinecraftChat(FallbackChat):
             gui_post("system", f"Minecraft: using {len(examples)} similar example{'s' if len(examples)>1 else ''}")
         start=len(self.history)
         answer=super().send_message(text+note)
-        self.record(text, self.history[start:], answer)
+        if self.recording:
+            self.record(text, self.history[start:], answer)
         return answer
 
     def rate_last(self, text):
@@ -3639,9 +3641,79 @@ def goal_rounds(chat):
         listener.close()
     return leave
 
+#repeat in minecraft mode: "again", "do that again", "repeat that 5 times" or "keep doing that" runs the last request
+#again. With more than one run, saying stop (or pause, wait) ends it at once, like in goal mode
+MC_REPEAT_MAX=20 #most runs in a row, also for "keep doing that until I say stop"
+MC_REPEAT_ASK=re.compile(r"(?:(?:ok|okay|now|please|navi|hey navi|and)\s+)*"
+                         r"(?:repeat(?: (?:that|it|this|the last (?:one|thing|command|request|task)))?"
+                         r"|(?:do|try|run) (?:that|it|this|the same(?: thing)?) again|again|one more time|once more"
+                         r"|same (?:thing )?again|keep (?:doing|repeating) (?:that|it|this)|keep repeating"
+                         r"|do (?:that|it|this) on repeat)"
+                         r"((?: \w+)*)")
+MC_REPEAT_REST=re.compile(r"(?: again)?(?: (?:(\w+)(?: more)? times|twice|until i say stop|until i tell you to stop"
+                          r"|forever|nonstop|over and over|on repeat))?(?: please)?")
+MC_REPEAT_SAY=re.compile(r"(?:(?:navi|please|sorry)\s+)*(?:say (?:that|it) again|what did you say|repeat what you said"
+                         r"|come again|pardon)(?: please)?")
+MC_COUNT_WORDS={w: i+1 for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve thirteen "
+                                                "fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
+
+def mc_repeat_count(text):
+    #how many times to run the last request again for a repeat ask, or None when the text is something else
+    t=re.sub(r"[^\w\s]", "", text.lower()).strip()
+    m=MC_REPEAT_ASK.fullmatch(t)
+    rest=MC_REPEAT_REST.fullmatch(m.group(1)) if m else None
+    if not rest:
+        return None #"do that again but with spruce" is a new request for the ai
+    if re.search(r"\b(keep|until|forever|nonstop|over and over|on repeat)\b", t):
+        return MC_REPEAT_MAX
+    if "twice" in m.group(1):
+        return 2
+    word=rest.group(1)
+    if word is None:
+        return 1
+    count=MC_COUNT_WORDS.get(word) or (int(word) if word.isdigit() else None)
+    return max(1, min(count, MC_REPEAT_MAX)) if count else None
+
+def mc_repeat(chat, request, times):
+    #runs the last request again (no new examples are recorded). Returns (what to say, "goodbye" if the user left)
+    chat.recording=False
+    try:
+        if times==1:
+            gui_post("system", f"Minecraft: repeating \"{request}\"")
+            return chat_reply(chat, request), None
+        listener=GoalListener() #hears "stop" while it runs
+        listener.start()
+        done, reply, leave=0, "", None
+        try:
+            for run in range(times):
+                if listener.stop.is_set():
+                    break
+                shown=f"{run+1} of {times}" if times<MC_REPEAT_MAX else f"{run+1}, say stop to end"
+                gui_post("system", f"Minecraft: repeating \"{request}\" ({shown})")
+                chat.interrupted=listener.stop.is_set
+                try:
+                    reply=chat_reply(chat, request)
+                finally:
+                    chat.interrupted=None
+                if listener.stop.is_set():
+                    break
+                done+=1
+                gui_post("system", f"Minecraft repeat {done}: {reply}")
+            heard=listener.take()
+        finally:
+            listener.close()
+        if any(has_word(text, "goodbye") for text in heard):
+            leave="goodbye"
+        if done==times:
+            return f"{reply} That's all {times} times.", leave
+        return (f"Stopped after {done} time{'s' if done!=1 else ''}." if done else "Stopped."), leave
+    finally:
+        chat.recording=True
+
 def minecraft_voice(chat, greeting):
     #like voice_chat, but when goal mode is on it plays the goal round after round instead of waiting for speech
     gui_post("ai", True)
+    last_request, last_reply=None, None #for "again" / "repeat that 5 times" and "say that again"
     try:
         text_to_speech(greeting)
         while True:
@@ -3656,7 +3728,26 @@ def minecraft_voice(chat, greeting):
             if has_word(text, "goodbye"):
                 text_to_speech("Leaving this mode. Goodbye!")
                 return
-            text_to_speech(chat_reply(chat, text))
+            spoken=re.sub(r"[^\w\s]", "", text.lower()).strip()
+            if MC_REPEAT_SAY.fullmatch(spoken):
+                text_to_speech(last_reply or "I haven't said anything yet.")
+                continue
+            times=mc_repeat_count(text)
+            if times is not None:
+                if not last_request:
+                    text_to_speech("There's nothing to repeat yet. Tell me what to do first.")
+                    continue
+                last_reply, leave=mc_repeat(chat, last_request, times)
+                text_to_speech(last_reply)
+                if leave:
+                    text_to_speech("Leaving Minecraft mode. Goodbye!")
+                    return
+                continue
+            last_reply=chat_reply(chat, text)
+            short=len(spoken.split())<=4
+            if not goal_running.is_set() and not GOAL_STOP.fullmatch(spoken) and not (short and (PRAISE.search(text) or COMPLAINT.search(text))):
+                last_request=text #goal mode, "stop" and "good job" aren't worth repeating
+            text_to_speech(last_reply)
     finally:
         gui_post("ai", False)
         goal_running.clear()

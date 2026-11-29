@@ -229,7 +229,7 @@ When the same channel name is in two servers, Navi asks which one ("the first on
 | --- | --- |
 | "AI" | AI chat mode: just talk. Say "goodbye" to leave; it also ends after 5 minutes of silence. |
 | "agent mode" | An AI agent with its own browser (separate from yours): it can search, click, type, play browser games, read your homework, tests, weather and email, and download, read, write, edit and rename files, only inside `D:\AI`. Ctrl+C anywhere shuts Navi down instantly. It asks before buying, sending, posting or deleting anything. |
-| "minecraft" | Minecraft mode: through the Navi Link mod, Navi plays real Minecraft with you (move, look, mine, craft, build from blueprints and schematics, fight, follow, give items, find strongholds, build portals, long goals) or as its own player in your world. Also plays Minecraft Classic in the agent browser. |
+| "minecraft" | Minecraft mode: through the Navi Link mod, Navi plays real Minecraft with you (move, look, mine, craft, build from blueprints and schematics, fight, follow, give items, find strongholds, build portals, long goals) or as its own player in your world. Also plays Minecraft Classic in the agent browser. Say "again" or "do that again" to repeat the last request, "repeat that 5 times" to run it several times, or "keep doing that" to repeat it until you say stop (up to 20 times). "Say that again" repeats Navi's last answer. |
 | Anything else | A quick spoken answer from the AI. |
 
 ## The window
