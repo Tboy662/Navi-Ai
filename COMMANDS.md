@@ -65,6 +65,16 @@ Notes are kept in `navi_notes.json` next to `voice.py`, which is never committed
 | "remember that I'm allergic to peanuts" | Navi remembers it and the AI uses it when it helps. |
 | "what do you know about me", "forget that I'm allergic to peanuts", "forget everything" | Reads or forgets memories. |
 
+## Personality (New)
+
+Changes how Navi talks whenever the AI answers: AI mode, quick answers, the day briefing, study mode and agent mode. It only changes the tone, never what Navi is allowed to do.
+
+| Say | What happens |
+| --- | --- |
+| "change your personality to pirate" (or cheerful, chill, witty, butler, coach, classic) | Switches personality and answers in the new style. "Funny", "formal", "normal" and similar words work too. |
+| "set your personality to a grumpy wizard who secretly cares" | Makes a custom personality from your description. |
+| "what's your personality", "what personalities do you have" | Says which one is on, or lists them. |
+
 ## Phone texts (New)
 
 Works on Windows through the **Phone Link** app. Link your phone in Phone Link and turn on messages there first.
@@ -254,6 +264,7 @@ When the same channel name is in two servers, Navi asks which one ("the first on
 - **Phone alerts**: reminders and briefings on your phone through the free ntfy app (always, only when you're away, or never). **New:** a Texts section to hear when a new text comes in, and to have it read out.
 - **Calendar**: connect or disconnect Google Calendar.
 - **Music**: connect or disconnect Spotify, the address to give Spotify when you make the app, and whether the orb shows what's playing.
+- **Personality** (new): pick how Navi talks (Classic, Cheerful, Chill, Witty, Butler, Coach, Pirate) or describe your own, then press Hear it.
 - **Memory**: see, add and forget what Navi remembers.
 - **Messages**: edit Navi's greetings, goodbyes and other lines, or have the AI write new ones in a style you pick.
 
