@@ -190,6 +190,15 @@ class ListenTimeout(Exception):
     #nobody started talking within the awake timeout (settings > listening)
     pass
 _listen=threading.local() #_listen.timeout: seconds get_mic_input waits for speech to start on this thread (None waits forever)
+#the ask bar: a typed line is "heard" by whatever is listening right then (asleep, awake, ai mode, a yes/no question,
+#dictation, minecraft...), exactly like something said out loud, so typing goes through the same routing as talking
+typed_inbox=queue.Queue()
+def take_typed():
+    #the next line typed into the ask bar, or None
+    try:
+        return typed_inbox.get_nowait()
+    except queue.Empty:
+        return None
 def gui_post(kind, value):
     session=phone.current()
     if session and kind=="system": #notes, translations and other things navi shows: the phone sees them too
@@ -613,7 +622,7 @@ def ai_round(call, hedge=True, skip=None):
     raise AIUnavailable("The AI is too busy right now. Try again in a minute.")
 
 def ai_get_response(prompt, key=None):
-    #one question, no conversation (ai mode and the ask box). prompt can be a list of strings
+    #one question, no conversation (ai mode and handle_command's fallback). prompt can be a list of strings
     gui_post("status", "processing")
     text=memory_text()+personality_text()+(prompt if isinstance(prompt, str) else "\n\n".join(prompt))
     payload={"messages": [{"role": "user", "content": text}]}
@@ -880,6 +889,10 @@ def text_to_speech(text, lang='en', voice=None):
         if filename:
             os.remove(filename)
     gui_post("status", "idle")
+class Typed(phone.Heard):
+    #what get_mic_input() hands back when the line came from the ask bar instead of the microphone
+    pass
+
 #get mic func
 def get_mic_input(timeout=None):
     #timeout: seconds to wait for you to start talking before ListenTimeout (None: listen_or_timeout's setting, or forever)
@@ -888,6 +901,9 @@ def get_mic_input(timeout=None):
     session=phone.current()
     if session: #a command from the phone asking something back: the phone's next message is the answer
         return phone.Heard(session.hear())
+    typed=take_typed()
+    if typed is not None: #typed into the ask bar: it counts as what was said
+        return Typed(typed)
     rec=sr.Recognizer()
     profile=voice_profile()
     if profile and profile.get("energy_threshold"): #how loud your voice and room are, from voice training
@@ -907,6 +923,10 @@ def get_mic_input(timeout=None):
             if give_up and time.time()>=give_up:
                 gui_post("status", "idle")
                 raise ListenTimeout
+            typed=take_typed()
+            if typed is not None:
+                gui_post("status", "processing")
+                return Typed(typed)
             try:
                 audio=rec.listen(source, timeout=1)
                 gui_post("status", "processing")
@@ -915,7 +935,8 @@ def get_mic_input(timeout=None):
                 pass
 def convert_audio_to_text(audio):
     if isinstance(audio, phone.Heard):
-        gui_post("you", audio.text)
+        if not isinstance(audio, Typed): #the ask bar already shows what was typed
+            gui_post("you", audio.text)
         return audio.text
     rec=sr.Recognizer()
     try:
@@ -3570,6 +3591,10 @@ class GoalListener(threading.Thread):
         try:
             with sr.Microphone() as source:
                 while not self.closing.is_set() and not stop_event.is_set():
+                    typed=take_typed()
+                    if typed is not None: #typed into the ask bar: the same as saying it
+                        self.got(typed)
+                        continue
                     try:
                         audio=rec.listen(source, timeout=1, phrase_time_limit=8)
                     except sr.WaitTimeoutError:
@@ -3582,15 +3607,25 @@ class GoalListener(threading.Thread):
                     except (sr.UnknownValueError, sr.RequestError):
                         continue
                     gui_post("you", text)
-                    if GOAL_STOP.search(text) or has_word(text, "goodbye"):
-                        self.stop.set()
-                        try:
-                            mc_request("stop", timeout=5) #let go of everything right now
-                        except (OSError, ValueError):
-                            pass
-                    self.heard.put(text)
+                    self.got(text)
         except OSError as e:
             gui_post("system", f"Goal mode can't listen ({e}); Ctrl+C still stops Navi.")
+            while not self.closing.is_set() and not stop_event.is_set(): #no mic: typing still works
+                typed=take_typed()
+                if typed is not None:
+                    self.got(typed)
+                else:
+                    time.sleep(0.3)
+
+    def got(self, text):
+        #something said (or typed) during goal mode
+        if GOAL_STOP.search(text) or has_word(text, "goodbye"):
+            self.stop.set()
+            try:
+                mc_request("stop", timeout=5) #let go of everything right now
+            except (OSError, ValueError):
+                pass
+        self.heard.put(text)
 
     def say(self, text):
         try:
@@ -5667,7 +5702,7 @@ def wait_for_wake_word():
     profile=voice_profile()
     words=WAKE_SOUNDALIKES.get(bot_name, [bot_name])+(profile.get("wake_vosk", []) if profile else []) #+how your own "navi" is heard
     try:
-        word=listen_for_words(list(dict.fromkeys(words)), lambda: stop_event.is_set() or not settings["offline_wake"],
+        word=listen_for_words(list(dict.fromkeys(words)), lambda: stop_event.is_set() or not settings["offline_wake"] or not typed_inbox.empty(),
                               min_conf=0.5, skip=lambda: speaking.is_set() or briefing_heard() or training_active.is_set(),
                               decoys=[d for d in WAKE_DECOYS if d not in words], max_words=3, confirm=confirm_wake)
     except OSError as e:
@@ -6258,6 +6293,8 @@ def hear_dictation():
     #one thing said while dictating: "" if it was unclear (said nothing back, so it isn't typed or spoken over),
     #None if speech recognition can't be reached
     audio=get_mic_input()
+    if isinstance(audio, phone.Heard): #typed into the ask bar, or the phone
+        return convert_audio_to_text(audio)
     if briefing_heard() or training_active.is_set(): #navi's own voice from the speakers
         return ""
     try:
@@ -6351,12 +6388,12 @@ def handle_command(text):
     elif re.search(r"\bai\b|\ba\.i\b|\bartificial intelligence\b", t): #the word "ai", not "ai" inside rain or explain
         ai_tool_guard("You're already in AI mode, and that isn't a Navi command. Answer the user yourself.")
         ai_mode(ai_api_key)
-    elif t.strip(): #anything else: a quick spoken answer from the ai, like the ask box
+    elif t.strip(): #anything else: a quick spoken answer from the ai
         ai_tool_guard("That didn't match any Navi command, so nothing ran. Answer it yourself, or try wording like the examples.")
         text_to_speech(ai_get_response(ai_prompts_prev[0]+" do not use formatting or anything that cannot be spoken. "+text, ai_api_key))
 
 def phone_command(text):
-    #one message from the phone app, handled like something said after "navi"
+    #one message from the phone app (or the ask bar while navi is asleep), handled like something said after "navi"
     if re.fullmatch(r"\W*(ok(ay)?\W*)?(goodbye|bye|good night)\W*", text.lower()): #nothing to put to sleep on the pc
         text_to_speech(random_message("goodbye"))
         return
@@ -6378,19 +6415,44 @@ def start_phone():
     phone.start(phone.Hooks(run=phone_command, speech=phone_speech, post=gui_post, cancelled=StopListening,
                             name=bot_name.capitalize(), font=UI_FONT))
 
+def wake_only(text):
+    #"navi" or "hey navi" on its own: wakes navi up, the same as saying it
+    return bool(re.fullmatch(rf"\W*((hey|hi|ok|okay|yo)\W+)?{re.escape(bot_name)}\W*", text.lower()))
+
+def typed_command(text):
+    #a line typed into the ask bar while navi is asleep: run it as if "navi" was said first, then go back to sleep
+    text=re.sub(rf"^\W*((hey|hi|ok|okay|yo)\W+)?{re.escape(bot_name)}\b[\s,.!:;-]*", "", text, flags=re.I).strip() or text
+    gui_post("typed", True)
+    gui_post("status", "processing")
+    try:
+        phone_command(text)
+    finally:
+        gui_post("typed", False)
+        gui_post("status", "idle")
+
 def assistant_loop():
     global navi
     while not stop_event.is_set():
-        if offline_listening(): #the wake word is heard on this pc, nothing is sent anywhere until then
-            if not wait_for_wake_word():
+        typed=take_typed()
+        if typed is None:
+            if offline_listening(): #the wake word is heard on this pc, nothing is sent anywhere until then
+                if not wait_for_wake_word(): #(also stops when something is typed into the ask bar)
+                    continue
+                gui_post("you", bot_name.capitalize())
+                audio=bot_name
+            else:
+                heard=get_mic_input()
+                if isinstance(heard, Typed):
+                    typed=heard.text
+                elif briefing_heard() or training_active.is_set(): #navi's own voice from the speakers, or you reading training sentences
+                    continue
+                else:
+                    audio=convert_audio_to_text(heard)
+        if typed is not None:
+            if not wake_only(typed):
+                typed_command(typed)
                 continue
-            gui_post("you", bot_name.capitalize())
-            audio=bot_name
-        else:
-            heard=get_mic_input()
-            if briefing_heard() or training_active.is_set(): #navi's own voice from the speakers, or you reading training sentences
-                continue
-            audio=convert_audio_to_text(heard)
+            audio=typed
         if has_word(audio, bot_name):
             navi=True
             gui_post("awake", True)
@@ -6964,6 +7026,7 @@ class NaviGUI:
         self.log.configure(state="disabled")
 
     def set_status(self, state):
+        self.state=state
         label,color=self.STATUS[state]
         self.status_text.configure(text=label, fg=color)
         self.dot.itemconfig(self.dot_id, fill=color)
@@ -7052,21 +7115,25 @@ class NaviGUI:
         threading.Thread(target=task, daemon=True).start()
 
     def send_text(self):
+        #the ask bar works like talking: the line goes to whatever navi is listening for right now (a command, ai mode,
+        #a yes/no question, dictation...), through the same routing as speech (see get_mic_input)
         text=self.entry.get().strip()
         if not text:
             return
         self.entry.delete(0,"end")
+        if speaking.is_set() and re.fullmatch(r"\W*(stop|stop talking|shut up|be quiet|quiet)\W*", text.lower()):
+            stop_talking.set() #like saying "stop" while navi talks
+            self.add_line("system", "Stopped talking.")
+            return
         self.add_line("you", text)
-        prompt=ai_prompts_prev[0]+" do not use formatting or anything that cannot be spoken. "+text
-        self.typed=True
-        gui_post("status", "processing")
-        def answer():
-            try:
-                reply=ai_get_response(prompt, ai_api_key)
-            finally:
-                gui_post("typed", False)
-            text_to_speech(reply)
-        self.run_task(answer)
+        if self.worker is None: #not listening right now (stopped, or restarting after an error): run it directly
+            self.typed=True
+            self.update_orb()
+            self.run_task(typed_command, text)
+            return
+        if self.state not in ("listening", "idle"): #busy with something else: it's picked up as soon as navi listens again
+            self.add_line("system", "Got it, I'll get to that as soon as I'm done.")
+        typed_inbox.put(text)
 
     def on_close(self):
         stop_event.set()

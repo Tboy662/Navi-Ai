@@ -100,7 +100,7 @@ On a Mac, the first run asks for **Microphone** access for your terminal app; al
 - Commands: **"weather"**, **"mail"**, **"homework"**, **"remind me..."**, **"what time is it"**, **"take a note"**, **"ai"** and many more. Say **"what can you do"**, or see [COMMANDS.md](COMMANDS.md) for the full list.
 - In AI mode, just talk. Say **"goodbye"** to leave AI mode. It also exits after 5 minutes of silence.
 - Say **"goodbye"** to put Navi back to sleep.
-- You can also type a question in the box at the bottom and press **Ask**, or use the Weather / Check mail / Homework buttons.
+- You can also type in the box at the bottom and press **Ask**: typed lines go through the same commands as speech (and can answer Navi's questions). Or use the Weather / Check mail / Homework buttons.
 
 The orb in the bottom-right corner shows what Navi is doing: dark blue when asleep, bright blue when awake, green while thinking, and red/orange in AI mode. On Windows you can click straight through it; on a Mac it sits on top of whatever is in that corner.
 
