@@ -14,7 +14,8 @@ import tkinter as tk
 from gtts import gTTS
 import os
 from dotenv import load_dotenv
-load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+#override: the .env Navi's key setup writes wins over an older key left in the Windows environment
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"), override=True)
 import re
 import html
 import time
