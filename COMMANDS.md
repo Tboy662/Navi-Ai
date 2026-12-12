@@ -244,7 +244,7 @@ When the same channel name is in two servers, Navi asks which one ("the first on
 
 ## The window
 
-- **Ask box**: type a question and press Ask (or Enter) for an AI answer.
+- **Ask bar**: anything you type and send with Ask (or Enter) works exactly like saying it: every command, AI mode, study and Minecraft mode, personalities, "again", and answering Navi's questions ("should I send it?"). Typed while Navi is asleep, it runs right away as if you'd said "Navi" first; typing just "Navi" wakes it up. Typing "stop" while Navi talks cuts it off.
 - **Buttons**: Weather, Check mail, Homework, Agent browser, Clear, Stop (cuts Navi off) and Settings.
 - **Status orb** in the bottom-right corner: dark blue asleep, bright blue awake, green thinking, red/orange in AI mode.
 - **Sounds**: a soft chime on mode changes and a blip when thinking (`sounds.py`).
