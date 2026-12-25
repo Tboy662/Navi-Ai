@@ -198,6 +198,26 @@ If nothing is playing anywhere, Navi moves playback to one of your devices that'
 
 While music plays, the orb grows a bar to its left with the song, the album art, a progress line and previous / play-pause / next buttons. It tucks back in 20 seconds after you pause. Turn it off in Settings > Music.
 
+## Modes working together (New)
+
+Navi's modes can react to each other: when something happens in one, something else is done by itself.
+
+| Say | What happens |
+| --- | --- |
+| "pause the video while you build" | The video on your PC pauses when a Minecraft build starts and plays again when it's done. "Play the video while you build" does the opposite. |
+| "when the build is half done, resume the video", "every 25% play the video for 30 seconds" | Follows how much of the build is really in the world. |
+| "when the build is done, turn the lights green and say it's ready" | Joins several things with "and". |
+| "when I start Minecraft mode, turn the lights blue", "whenever a timer goes off, pause the video" | Links to modes and timers work too. |
+| "pause the video", "play the video", "play the video for 30 seconds" | The video in your browser or player, not Spotify. Pausing twice never starts it again. |
+| "list my links", "remove link 2", "clear my links" | See and remove them. |
+
+- **When:** a build starts, reaches a percentage, is done or stops early; a Minecraft goal, milestone or request is done; a timer goes off; the video pauses or plays; a mode starts or ends.
+- **Then:** pause or play the video, say something, or run a music, smart home, volume, timer or weather command.
+- "When" happens once. "Whenever", "every 25%", "while" and mode links stay until you remove them, also after a restart.
+- In Minecraft mode just say it in your own words. A build made in several parts counts as one, and "watch my hut build" follows a saved build while you place the blocks yourself.
+- Minecraft, study and agent mode can also use music, lights, volume, timers, weather and the video directly: "play some jazz" works in the middle of Minecraft mode.
+- The video needs to have been started once, in a browser or player that shows up in Windows' media controls.
+
 ## Dictation (New)
 
 | Say | What happens |
@@ -293,6 +313,7 @@ These are the rules the features follow, and what was tested before this update 
 - **Closing apps** only sends the normal close message (like clicking X), skips Navi's own windows and the taskbar and desktop, and refuses vague targets like "close it" or "close everything".
 - **Dictation never types into a terminal** (Command Prompt, PowerShell, Windows Terminal, macOS Terminal, iTerm and others) or the Windows Run box, because "new line" presses Enter and would run what was typed as a command. It also won't type into Navi's own window. "Stop dictation" is checked before anything is typed, so the stop phrase itself never ends up in your text. On a Mac the text goes to System Events as an argument, never pasted into the AppleScript.
 - **Discord** goes only through your own bot and Discord's official API, never your account. Messages are read back and need a yes, and can't ping @everyone, @here, roles or people (Discord is told not to turn any mentions into pings). Channels and people are only picked from what Discord lists, and only their number IDs go into addresses. What people wrote is only read out loud. Messages and channel names given to the AI are marked as data, and what it answers still needs your yes before anything is sent.
+- **Links between modes** can only control the video, music, smart home, volume and timers, get the weather, and say things. Texts, email, Discord, files, the screen, the clipboard and power are refused, and so is anything that needs a yes. The same list applies to what Minecraft, study and agent mode can reach, since game chat and web pages end up in those modes. Links are kept in `navi_links.json`, which is never committed to git, and a damaged file is skipped.
 - **Phone app.** It's off until you turn it on. A phone has to pair with a one-time code that lasts 10 minutes and closes after 10 wrong tries; pairing gives it a random 256-bit token, and only a hash of that is saved (`navi_phones.json`). Removing a phone in settings cuts it off at once. Only home-network, Tailscale and local addresses are answered, so even a forwarded router port can't reach it from the internet. The server only serves the app's own files from `phone_app/`, and the phone can only send text, the same as talking to Navi. On plain home Wi-Fi the traffic isn't encrypted; Tailscale encrypts it.
 - **Private files stay out of git**: `.env`, settings, memory, notes, Discord read history (`navi_discord.json`), lists, reminders and Google sign-in files (`google_token.json`, `client_secret*.json`) are all in `.gitignore`.
 - **Spotify** sign-in happens on Spotify's own page with PKCE, so Navi never sees your password and has no client secret to leak. The answer comes back to a small server on `127.0.0.1` only (not reachable from your network), on one path, once, and only with the random code Navi made for that sign-in; tested with forged and malformed callbacks, which are refused. The token is kept in `spotify_token.json` (in `.gitignore`, never put in the installer, never printed). Navi only talks to `accounts.spotify.com` and `api.spotify.com`, what you say only goes into a search query, song ids from Spotify are checked before use, and album art only comes over https from Spotify's image servers (no redirects, 2 MB at most). Tests: `tests/test_music_commands.py` and `tests/test_music_spotify.py` (about 130 checks with a fake Spotify).

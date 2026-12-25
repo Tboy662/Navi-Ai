@@ -558,6 +558,64 @@ def session_control(action):
         print("media session err;", type(e).__name__)
         return False
 
+#the video on this pc (a youtube tutorial in the browser, a movie in a player): everything windows' media controls know
+#except spotify. Unlike the play/pause key these say exactly what they want, so pausing never starts a paused video
+_video_app="" #the app whose video navi paused last, so playing goes back to that one
+
+async def _video_sessions():
+    manager=await _session_api().request_async()
+    current=manager.get_current_session()
+    first=str(current.source_app_user_model_id) if current else ""
+    found=[]
+    for s in manager.get_sessions():
+        app=str(s.source_app_user_model_id)
+        if "spotify" not in app.lower():
+            #navi's own browser windows (chromium) come last, then the one windows thinks is current goes first
+            found.append((("chromium" in app.lower(), app!=first), app, s, int(s.get_playback_info().playback_status)))
+    return sorted(found, key=lambda f: f[0])
+
+def video_state():
+    #"playing", "paused" or None when there's no video (or no way to know)
+    if _session_api() is None:
+        return None
+    async def go():
+        states=[status for _, _, _, status in await _video_sessions()]
+        return "playing" if 4 in states else "paused" if 5 in states else None
+    try:
+        return _run_async(go)
+    except Exception as e:
+        print("video err;", type(e).__name__)
+        return None
+
+def video_control(action, media_key=None):
+    #action "pause" or "play". Returns "ok", "already" (it was like that) or "none" (no video found). media_key: presses
+    #the play/pause key, only used when windows' media controls can't be used at all
+    if _session_api() is None:
+        if media_key is None:
+            return "none"
+        media_key()
+        return "ok"
+    async def go():
+        global _video_app
+        found=await _video_sessions()
+        playing=[f for f in found if f[3]==4]
+        if action=="pause":
+            if not playing:
+                return "already" if found else "none"
+            _, _video_app, session, _=playing[0]
+            return "ok" if await session.try_pause_async() else "none"
+        if playing:
+            return "already"
+        waiting=sorted((f for f in found if f[3]==5), key=lambda f: f[1]!=_video_app)
+        if not waiting:
+            return "none"
+        return "ok" if await waiting[0][2].try_play_async() else "none"
+    try:
+        return _run_async(go)
+    except Exception as e:
+        print("video err;", type(e).__name__)
+        return "none"
+
 def local_key(ctx, action):
     #the media session first (it goes to spotify even when another app is in front), else the keyboard's media keys
     if not session_control(action):

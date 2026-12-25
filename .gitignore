@@ -19,6 +19,7 @@ navi_texts_seen.json
 navi_lists.json
 navi_reminders.json
 navi_hw_alerts.json
+navi_links.json
 google_token.json
 spotify_token.json
 google_credentials.json
